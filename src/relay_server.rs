@@ -498,12 +498,22 @@ async fn handle_connection(
     ws: bool,
 ) {
     let ip = hbb_common::try_into_v4(addr).ip();
-    // Peek first byte to detect hbbs status query (sends 0x00).
-    // This reuses the main relay port instead of requiring a separate port.
+    // Peek to detect hbbs status query. This reuses the main relay port instead of
+    // requiring a separate port.
+    // 启用混淆后不能再用「首字节是否为 0x00」：混淆握手首字节是随机 salt，1/256
+    // 会撞上 0x00 被误判成状态查询，进而丢掉一条真实中继连接。此时改用 8 字节
+    // 魔数（见 crate::common::RELAY_STATUS_MAGIC）。
     if !ws {
-        let mut buf = [0u8; 1];
-        if let Ok(Ok(_)) = hbb_common::timeout(100, stream.peek(&mut buf)).await {
-            if buf[0] == 0x00 {
+        let mut buf = [0u8; 8];
+        if let Ok(Ok(n)) = hbb_common::timeout(100, stream.peek(&mut buf)).await {
+            let is_status_query = if crate::common::obfs_enabled() {
+                n >= crate::common::RELAY_STATUS_MAGIC.len()
+                    && &buf[..crate::common::RELAY_STATUS_MAGIC.len()]
+                        == crate::common::RELAY_STATUS_MAGIC
+            } else {
+                n >= 1 && buf[0] == 0x00
+            };
+            if is_status_query {
                 let count = ACTIVE_CONNS.load(Ordering::Relaxed);
                 let resp = format!("{{\"connections\":{}}}", count);
                 tokio::spawn(async move {
@@ -514,6 +524,11 @@ async fn handle_connection(
             }
         }
     }
+    // 本机回环连接一律当成本地管理命令通道（check_cmd，把读到的 1KB 当 UTF-8 文本
+    // 命令解析），不是中继。注意这条分支在混淆握手之后仍然是**先到先得**：从
+    // 127.0.0.1/::1 发起的真实中继连接会连日志都不打就被直接关掉（二进制帧解不成
+    // UTF-8 就不写回包）。本机联调中继/混淆请改用非回环地址（如网卡 IP）。
+    // 既有行为，非混淆引入；放在这里只为省下下次排查的时间。
     if !ws && ip.is_loopback() {
         let limiter = limiter.clone();
         tokio::spawn(async move {

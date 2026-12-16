@@ -1610,7 +1610,9 @@ impl RendezvousServer {
                 }
             }
         } else {
-            let (a, mut b) = Framed::new(stream, BytesCodec::new()).split();
+            // 传输层混淆：配置了 RUSTDESK_OBFS_KEY / OBFS_KEY 时自动启用，
+            // 未配置时与旧实现逐字节一致（保持与旧客户端互通）。
+            let (a, mut b) = Framed::new(stream, BytesCodec::new_obfs()).split();
             sink = Some(Sink::Tss(SafeTcpStreamSink {
                 sink: a,
                 encrypt: None,
@@ -1759,12 +1761,13 @@ async fn check_relay_servers(rs0: Arc<RelayServers>, tx: Sender) {
                 if let Some(slot) = alive.lock().await.get_mut(i) {
                     *slot = Some(x);
                 }
-                // Query load via raw TCP (send 0x00, read JSON response)
-                // Use raw TcpStream because FramedStream adds length-delimited framing
+                // Query load via raw TCP: write the status probe, read the JSON response.
+                // 必须保持裸 TcpStream：FramedStream 会先发混淆握手，hbbr 收到后会把
+                // 它当成一条中继连接去等 RequestRelay，而不是状态查询。
                 use hbb_common::tokio::io::AsyncWriteExt;
                 use hbb_common::tokio::io::AsyncReadExt;
                 if let Ok(mut raw) = hbb_common::tokio::net::TcpStream::connect(&host).await {
-                    let _ = raw.write(&[0x00]).await;
+                    let _ = raw.write(relay_status_probe()).await;
                     let mut buf = [0u8; 128];
                     if let Ok(Ok(n)) = hbb_common::timeout(2000, raw.read(&mut buf)).await {
                         let text = String::from_utf8_lossy(&buf[..n]);

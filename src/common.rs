@@ -232,3 +232,39 @@ async fn check_software_update_() -> hbb_common::ResultType<()> {
     }
     Ok(())
 }
+// ---- 传输层混淆（obfs）相关 ----
+
+/// 混淆是否启用：两端必须配置同一个密钥，且**只支持环境变量**
+/// `RUSTDESK_OBFS_KEY`（或 `OBFS_KEY`）。docker `-e` 与 `.env` 两种都通：
+/// hbbr 走 `common::load_env_file()`，hbbs 走 `init_args()` 内部读 `.env`，
+/// 两者都以原始键名 `set_var`，所以 `configured_key()` 能直接读到。
+///
+/// **不要用 `-c 配置文件` 里的 `obfs-key`**：`arg_name()` 会把下划线换成连字符
+/// 得到 `OBFS-KEY`，而 `hbb_common::obfs::configured_key()` 查的是 `OBFS_KEY`，
+/// 静默读不到；且 hbbr 本来就不支持 `-c`。部署统一走环境变量。
+pub fn obfs_enabled() -> bool {
+    hbb_common::obfs::configured_key().is_some()
+}
+
+/// hbbs 探测 hbbr 负载时使用的 8 字节魔数（启用混淆时）。
+///
+/// 旧实现只发一个 `0x00` 字节，hbbr 靠「首字节是否为 0x00」区分状态查询与中继连接。
+/// 启用混淆后该判据失效：混淆握手的第一字节是随机 salt，有 1/256 的概率恰好等于
+/// 0x00，于是 hbbr 会把一条真实中继连接当成状态查询写回 JSON 并断开
+/// （表现为约 0.4% 的中继连接随机失败）。因此启用混淆时改用 8 字节魔数，
+/// 误判概率降到 2^-64。
+pub const RELAY_STATUS_MAGIC: &[u8] = b"\x00RDSTAT1";
+
+/// 未启用混淆时沿用旧的一字节探测，保持与旧版 hbbr 逐字节互通。
+#[allow(dead_code)] // 仅 hbbs 使用，hbbr 也编译本模块
+pub const RELAY_STATUS_LEGACY: &[u8] = &[0x00];
+
+/// hbbs 实际写入探测连接的字节。
+#[allow(dead_code)] // 仅 hbbs 使用，hbbr 也编译本模块
+pub fn relay_status_probe() -> &'static [u8] {
+    if obfs_enabled() {
+        RELAY_STATUS_MAGIC
+    } else {
+        RELAY_STATUS_LEGACY
+    }
+}
