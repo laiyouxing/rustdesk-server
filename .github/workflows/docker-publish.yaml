@@ -257,37 +257,54 @@ jobs:
 
   build-windows:
     name: Build Windows binaries
-    runs-on: windows-2022
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
+      # 在 Windows runner 上，rustc 加载 sqlx-macros 的 proc-macro DLL 会报
+      # "DLL initialization routine failed (os error 1114)"，与本项目代码无关。
+      # 改在 Linux 上交叉编译 windows-gnu：proc-macro 按 Linux host 构建，不产生 DLL。
+      - name: Install mingw + nasm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 nasm
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          targets: x86_64-pc-windows-gnu
 
       - name: Show version
         run: git describe --tags --long --match '[0-9]*' --match 'v[0-9]*' || echo "(no tag)"
 
-      # 不使用 rust-cache：旧缓存里的 proc-macro 产物与当前工具链不一致时，
-      # rustc 加载 sqlx-macros DLL 会报 os error 1114。
+      # libsodium-sys 的 build.rs 在非 Windows host 上走 autoconf，
+      # 而 libsodium 的 config.sub 不认 --host=x86_64-pc-windows-gnu；
+      # 该 crate 自带 mingw/win64 预编译静态库，用 SODIUM_LIB_DIR 直接引用。
+      - name: Locate prebuilt libsodium
+        run: |
+          cargo fetch --target x86_64-pc-windows-gnu
+          d=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -type d -name 'libsodium-sys-0.2.7' | head -1)
+          echo "libsodium-sys: $d"
+          ls "$d/mingw/win64"
+          echo "SODIUM_LIB_DIR=$d/mingw/win64" >> "$GITHUB_ENV"
+
       - name: Build hbbs / hbbr (Windows)
-        run: cargo build --release --target x86_64-pc-windows-msvc --bin hbbs --bin hbbr
+        run: cargo build --release --target x86_64-pc-windows-gnu --bin hbbs --bin hbbr
         env:
-          CARGO_PROFILE_RELEASE_PANIC: unwind
-          CARGO_PROFILE_RELEASE_STRIP: "false"
-          CARGO_INCREMENTAL: "0"
+          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+          CXX_x86_64_pc_windows_gnu: x86_64-w64-mingw32-g++
+          AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-ar
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: binaries-windows-x86_64
           path: |
-            target/x86_64-pc-windows-msvc/release/hbbs.exe
-            target/x86_64-pc-windows-msvc/release/hbbr.exe
+            target/x86_64-pc-windows-gnu/release/hbbs.exe
+            target/x86_64-pc-windows-gnu/release/hbbr.exe
           if-no-files-found: error
 
       - name: Publish to GitHub Release
@@ -296,8 +313,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: |
-            target/x86_64-pc-windows-msvc/release/hbbs.exe
-            target/x86_64-pc-windows-msvc/release/hbbr.exe
+            target/x86_64-pc-windows-gnu/release/hbbs.exe
+            target/x86_64-pc-windows-gnu/release/hbbr.exe
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
