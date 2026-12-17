@@ -257,7 +257,7 @@ jobs:
 
   build-windows:
     name: Build Windows binaries
-    runs-on: windows-2022
+    runs-on: windows-2019
     steps:
       - name: Checkout
         uses: actions/checkout@v4
