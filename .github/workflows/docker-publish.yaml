@@ -257,43 +257,37 @@ jobs:
 
   build-windows:
     name: Build Windows binaries
-    runs-on: ubuntu-24.04
+    runs-on: windows-2022
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # build.rs 用 git describe 从 tag 推版本号：全量克隆才带 tag。
           fetch-depth: 0
-
-      - name: Install mingw cross toolchain
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-msvc
 
       - name: Show version
-        run: git describe --tags --long --match '[0-9]*' --match 'v[0-9]*' || echo "(无 tag，将回落到 Cargo.toml 的 version)"
+        run: git describe --tags --long --match '[0-9]*' --match 'v[0-9]*' || echo "(no tag)"
 
-      # windows-2019/2022 上 sqlx-macros 的 proc-macro DLL 加载失败
-      # （LoadLibraryExW ... os error 1114），改在 Linux 交叉编译 GNU 目标，
-      # 静态 CRT 链接，产物为独立 exe。
+      # 不使用 rust-cache：旧缓存里的 proc-macro 产物与当前工具链不一致时，
+      # rustc 加载 sqlx-macros DLL 会报 os error 1114。
       - name: Build hbbs / hbbr (Windows)
-        run: cargo build --release --target x86_64-pc-windows-gnu --bin hbbs --bin hbbr
+        run: cargo build --release --target x86_64-pc-windows-msvc --bin hbbs --bin hbbr
         env:
-          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
-          CXX_x86_64_pc_windows_gnu: x86_64-w64-mingw32-g++
-          AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-ar
-          RUSTFLAGS: -C target-feature=+crt-static
+          CARGO_PROFILE_RELEASE_PANIC: unwind
+          CARGO_PROFILE_RELEASE_STRIP: "false"
+          CARGO_INCREMENTAL: "0"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: binaries-windows-x86_64
           path: |
-            target/x86_64-pc-windows-gnu/release/hbbs.exe
-            target/x86_64-pc-windows-gnu/release/hbbr.exe
+            target/x86_64-pc-windows-msvc/release/hbbs.exe
+            target/x86_64-pc-windows-msvc/release/hbbr.exe
           if-no-files-found: error
 
       - name: Publish to GitHub Release
@@ -302,8 +296,8 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           files: |
-            target/x86_64-pc-windows-gnu/release/hbbs.exe
-            target/x86_64-pc-windows-gnu/release/hbbr.exe
+            target/x86_64-pc-windows-msvc/release/hbbs.exe
+            target/x86_64-pc-windows-msvc/release/hbbr.exe
           fail_on_unmatched_files: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
