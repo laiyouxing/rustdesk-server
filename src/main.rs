@@ -39,6 +39,11 @@ fn main() -> ResultType<()> {
     if port < 3 {
         bail!("Invalid port");
     }
+    legacy_ports::spawn(&[
+        (21115, (port - 1) as u16),
+        (21116, port as u16),
+        (21118, (port + 2) as u16),
+    ]);
     let rmem = get_arg("rmem").parse::<usize>().unwrap_or(RMEM);
     let serial: i32 = get_arg("serial").parse().unwrap_or(0);
     crate::common::check_software_update();

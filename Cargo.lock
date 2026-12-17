@@ -1194,7 +1194,7 @@ dependencies = [
 [[package]]
 name = "hbb_common"
 version = "0.1.0"
-source = "git+https://github.com/laiyouxing/hbb_common.git?rev=437a77e3c1f7edf92afa41e3dfe1855e3ae7aeb0#437a77e3c1f7edf92afa41e3dfe1855e3ae7aeb0"
+source = "git+https://github.com/laiyouxing/hbb_common.git?rev=fd877d3b07f617b53393180072cbdd05d83c3bb7#fd877d3b07f617b53393180072cbdd05d83c3bb7"
 dependencies = [
  "anyhow",
  "async-recursion",
@@ -1288,6 +1288,7 @@ dependencies = [
  "serde_json",
  "sodiumoxide",
  "sqlx",
+ "tokio",
  "tokio-tungstenite 0.17.1",
  "tower-http",
  "tungstenite 0.17.2",
