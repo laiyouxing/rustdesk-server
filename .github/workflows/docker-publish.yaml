@@ -38,8 +38,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # build.rs 用 git describe 从 tag 推版本号，默认浅克隆不抓 tag
-          fetch-tags: true
+          # build.rs 用 git describe 从 tag 推版本号：全量克隆才带 tag。
+          # 只写 fetch-tags: true 时，tag 触发的构建会报
+          # "Cannot fetch both <sha> and refs/tags/X to refs/tags/X"。
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -260,8 +262,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          # build.rs 用 git describe 从 tag 推版本号，默认浅克隆不抓 tag
-          fetch-tags: true
+          # build.rs 用 git describe 从 tag 推版本号：全量克隆才带 tag。
+          # 只写 fetch-tags: true 时，tag 触发的构建会报
+          # "Cannot fetch both <sha> and refs/tags/X to refs/tags/X"。
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
