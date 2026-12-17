@@ -268,3 +268,36 @@ pub fn relay_status_probe() -> &'static [u8] {
         RELAY_STATUS_LEGACY
     }
 }
+
+/// 判断回环连接的首段字节是否像一条本地管理命令。
+///
+/// 回环连接历来被当作本地管理命令通道（`check_cmd`）。但过渡期老端口转发器
+/// （`crate::legacy_ports`）也从 `127.0.0.1` 拨进新端口，若一律按命令处理，会把
+/// 转发来的真实中继 / NAT 辅助连接读走并直接关闭（未升级客户端的中继端口因此
+/// 完全不可用）。
+///
+/// 判据取「全部字节是可打印 ASCII」且「首个 token 是已知命令或其前缀」。中继帧
+/// （未启用混淆时首字节是 protobuf tag）与混淆握手（16 字节随机 salt）同时满足
+/// 两条的概率可忽略；允许前缀是为了容忍命令被拆成多个 TCP 段。
+pub fn looks_like_admin_cmd(buf: &[u8], cmds: &[&str]) -> bool {
+    // 单字节无法区分「只有一个字符的管理命令」与中继帧头（帧头长度字节可以是
+    // 任意 ASCII，如 0x68 = 'h'），要求命令至少带一个终止符。
+    if buf.len() < 2
+        || !buf
+            .iter()
+            .all(|b| b.is_ascii_graphic() || *b == b' ' || *b == b'\n' || *b == b'\r')
+    {
+        return false;
+    }
+    let text = String::from_utf8_lossy(buf);
+    let token = match text
+        .trim_start()
+        .split(|c: char| c.is_ascii_whitespace())
+        .next()
+    {
+        Some(t) if !t.is_empty() => t,
+        _ => return false,
+    };
+    cmds.iter()
+        .any(|cmd| *cmd == token || (cmd.len() > token.len() && cmd.starts_with(token)))
+}

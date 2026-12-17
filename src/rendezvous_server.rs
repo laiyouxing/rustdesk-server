@@ -1362,6 +1362,25 @@ impl RendezvousServer {
         best[i].to_owned()
     }
 
+    /// hbbs 本地管理命令（见下方 `check_cmd` 与 `h` 帮助）；判断回环连接是否命令通道。
+    const ADMIN_CMDS: &[&str] = &[
+        "h",
+        "relay-servers",
+        "rs",
+        "reload-geo",
+        "rg",
+        "ip-blocker",
+        "ib",
+        "ip-changes",
+        "ic",
+        "always-use-relay",
+        "aur",
+        "test-geo",
+        "tg",
+        "must-login",
+        "ml",
+    ];
+
     async fn check_cmd(&self, cmd: &str) -> String {
         use std::fmt::Write as _;
 
@@ -1523,18 +1542,31 @@ impl RendezvousServer {
     async fn handle_listener2(&self, stream: TcpStream, addr: SocketAddr) {
         let mut rs = self.clone();
         let ip = try_into_v4(addr).ip();
+        let mut stream = stream;
         if ip.is_loopback() {
-            tokio::spawn(async move {
-                let mut stream = stream;
-                let mut buffer = [0; 1024];
-                if let Ok(Ok(n)) = timeout(1000, stream.read(&mut buffer[..])).await {
-                    if let Ok(data) = std::str::from_utf8(&buffer[..n]) {
-                        let res = rs.check_cmd(data).await;
-                        stream.write(res.as_bytes()).await.ok();
+            // 回环连接历来走本地管理命令通道（check_cmd）。过渡期老端口转发器
+            // （crate::legacy_ports）也从 127.0.0.1 拨进 31115：一律按命令处理会把
+            // 转发来的 NAT 测试连接读走并关闭。先用 peek 看首段字节是否像命令。
+            let mut peek_buf = [0u8; 16];
+            let peeked = timeout(1000, stream.peek(&mut peek_buf)).await;
+            let is_admin_cmd = matches!(
+                peeked,
+                Ok(Ok(n)) if looks_like_admin_cmd(&peek_buf[..n], Self::ADMIN_CMDS)
+            );
+            if is_admin_cmd {
+                tokio::spawn(async move {
+                    let mut stream = stream;
+                    let mut buffer = [0; 1024];
+                    if let Ok(Ok(n)) = timeout(1000, stream.read(&mut buffer[..])).await {
+                        if let Ok(data) = std::str::from_utf8(&buffer[..n]) {
+                            let res = rs.check_cmd(data).await;
+                            stream.write(res.as_bytes()).await.ok();
+                        }
                     }
-                }
-            });
-            return;
+                });
+                return;
+            }
+            // 不像管理命令：继续按正常 NAT 辅助端口处理。
         }
         let stream = FramedStream::from(stream, addr);
         tokio::spawn(async move {

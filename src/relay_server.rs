@@ -248,6 +248,35 @@ fn check_params() {
     )
 }
 
+/// hbbr 的本地管理命令（见下方 `check_cmd`）；用于判断回环连接是不是命令通道。
+const ADMIN_CMDS: &[&str] = &[
+    "h",
+    "blacklist-add",
+    "ba",
+    "blacklist-remove",
+    "br",
+    "blacklist",
+    "b",
+    "blocklist-add",
+    "Ba",
+    "blocklist-remove",
+    "Br",
+    "blocklist",
+    "B",
+    "downgrade-threshold",
+    "dt",
+    "downgrade-start-check",
+    "t",
+    "limit-speed",
+    "ls",
+    "total-bandwidth",
+    "tb",
+    "single-bandwidth",
+    "sb",
+    "usage",
+    "u",
+];
+
 async fn check_cmd(cmd: &str, limiter: Limiter) -> String {
     use std::fmt::Write;
 
@@ -524,25 +553,34 @@ async fn handle_connection(
             }
         }
     }
-    // 本机回环连接一律当成本地管理命令通道（check_cmd，把读到的 1KB 当 UTF-8 文本
-    // 命令解析），不是中继。注意这条分支在混淆握手之后仍然是**先到先得**：从
-    // 127.0.0.1/::1 发起的真实中继连接会连日志都不打就被直接关掉（二进制帧解不成
-    // UTF-8 就不写回包）。本机联调中继/混淆请改用非回环地址（如网卡 IP）。
-    // 既有行为，非混淆引入；放在这里只为省下下次排查的时间。
+    // 本机回环连接历来被当成本地管理命令通道（check_cmd，把读到的 1KB 当 UTF-8
+    // 文本解析），不是中继。但过渡期老端口转发器（crate::legacy_ports）也是从
+    // 127.0.0.1 拨进来的：一律按命令处理会把转发来的真实中继连接读走并直接关闭，
+    // 未升级客户端的 21117 中继因此完全不可用。现在先用 peek 判断首段字节是否像
+    // 管理命令，像才走命令通道，否则继续按正常中继处理。
     if !ws && ip.is_loopback() {
-        let limiter = limiter.clone();
-        tokio::spawn(async move {
-            let mut stream = stream;
-            let mut buffer = [0; 1024];
-            if let Ok(Ok(n)) = timeout(1000, stream.read(&mut buffer[..])).await {
-                if let Ok(data) = std::str::from_utf8(&buffer[..n]) {
-                    let res = check_cmd(data, limiter).await;
-                    stream.write(res.as_bytes()).await.ok();
+        let mut peek_buf = [0u8; 16];
+        let peeked = timeout(1000, stream.peek(&mut peek_buf)).await;
+        let is_admin_cmd = matches!(
+            peeked,
+            Ok(Ok(n)) if crate::common::looks_like_admin_cmd(&peek_buf[..n], ADMIN_CMDS)
+        );
+        if is_admin_cmd {
+            let limiter = limiter.clone();
+            tokio::spawn(async move {
+                let mut stream = stream;
+                let mut buffer = [0; 1024];
+                if let Ok(Ok(n)) = timeout(1000, stream.read(&mut buffer[..])).await {
+                    if let Ok(data) = std::str::from_utf8(&buffer[..n]) {
+                        let res = check_cmd(data, limiter).await;
+                        stream.write(res.as_bytes()).await.ok();
+                    }
                 }
-            }
-            ACTIVE_CONNS.fetch_sub(1, Ordering::Relaxed);
-        });
-        return;
+                ACTIVE_CONNS.fetch_sub(1, Ordering::Relaxed);
+            });
+            return;
+        }
+        // 不像管理命令（例如 legacy_ports 转发来的真实中继连接）：继续按中继处理。
     }
     let ip = ip.to_string();
     if BLOCKLIST.read().await.get(&ip).is_some() {
