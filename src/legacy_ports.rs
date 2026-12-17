@@ -7,6 +7,7 @@
 //! 生命周期由环境变量 `RUSTDESK_LEGACY_PORTS` 控制：默认开启；设为 `0` / `false`
 //! / `n` / `no` 即关闭。过渡结束后直接删除本模块与两处调用即可完全切断。
 
+use hbb_common::log;
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
