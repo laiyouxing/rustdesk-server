@@ -62,3 +62,14 @@ fn main() -> ResultType<()> {
     )?;
     Ok(())
 }
+
+// machine-uid 0.2 的 build.rs 用 `#[cfg(target_os = "windows")]` 判断是否编译
+// src/win.cpp，交叉编译（windows-gnu）时 build script 跑在 Linux host 上，
+// cfg 不成立 -> 该 C 文件从未被编译，链接期缺 MachineUidIsWow64。
+// 这里补一个等价的 Rust 实现；msvc 构建时 machine-uid 自己会编译 win.cpp，
+// 故只在 gnu 下提供，避免重复定义。x64 二进制不属于 WOW64，返回 0 即可。
+#[cfg(all(target_os = "windows", target_env = "gnu"))]
+#[no_mangle]
+pub extern "C" fn MachineUidIsWow64() -> i32 {
+    0
+}
