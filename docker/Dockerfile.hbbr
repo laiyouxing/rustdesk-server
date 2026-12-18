@@ -20,12 +20,12 @@
 #     -e RD_API_SERVER=https://183.24.70.210:21120 \
 #     -e RD_NODE_KEY=<rustdesk key> \
 #     -e RD_NODE_SECRET=<节点接入密钥，与 api-server 的 node.secret 一致；留空则不发 X-Node-Secret> \
-#     -e RD_NODE_ADDR=<本机公网IP>:21117 \
-#     -e RD_NODE_LAN_ADDR=10.126.126.5:21117 \
+#     -e RD_NODE_ADDR=<本机公网IP>:31117 \
+#     -e RD_NODE_LAN_ADDR=10.126.126.5:31117 \
 #     -e RD_NODE_REGION=GX \
 #     rustdesk-hbbr:1.1.17 -k "<key>"
 #
-# 注意 RD_NODE_LAN_ADDR **必须带端口**（10.126.126.5:21117）。只填 IP 会让
+# 注意 RD_NODE_LAN_ADDR **必须带端口**（10.126.126.5:31117）。只填 IP 会让
 # api-server 的健康检查探测失败、RTT 恒为 0（RTT=0 还会被评分当成"最快"）。
 #
 # 节点密钥缓存：agent 把服务端轮换下发的新密钥写到**工作目录**的 `.node_secret`
@@ -44,7 +44,7 @@ RUN apk add --no-cache tzdata ca-certificates \
 COPY hbbr /usr/local/bin/hbbr
 RUN chmod +x /usr/local/bin/hbbr
 
-# 21117 = 中继主端口（TCP），21119 = WebSocket 中继
-EXPOSE 21117 21119
+# 31117 = 中继主端口（TCP），31119 = WebSocket 中继
+EXPOSE 31117 31119
 
 ENTRYPOINT ["/usr/local/bin/hbbr"]

@@ -5,20 +5,20 @@ services:
   rustdesk:
     ports:
       - 21114:21114
-      - 21115:21115
-      - 21116:21116
-      - 21116:21116/udp
-      - 21117:21117
-      - 21118:21118
-      - 21119:21119
+      - 31115:31115
+      - 31116:31116
+      - 31116:31116/udp
+      - 31117:31117
+      - 31118:31118
+      - 31119:31119
     image: lejianwen/rustdesk-server-s6:latest
     environment:
       - RELAY=<relay_server[:port]>
       - ENCRYPTED_ONLY=1
       - MUST_LOGIN=N
       - TZ=Asia/Shanghai
-      - RUSTDESK_API_RUSTDESK_ID_SERVER=<id_server[:21116]>
-      - RUSTDESK_API_RUSTDESK_RELAY_SERVER=<relay_server[:21117]>
+      - RUSTDESK_API_RUSTDESK_ID_SERVER=<id_server[:31116]>
+      - RUSTDESK_API_RUSTDESK_RELAY_SERVER=<relay_server[:31117]>
       - RUSTDESK_API_RUSTDESK_API_SERVER=http://<api_server[:21114]>
     volumes:
       - /data/rustdesk/server:/data

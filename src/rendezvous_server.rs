@@ -1544,9 +1544,9 @@ impl RendezvousServer {
         let ip = try_into_v4(addr).ip();
         let mut stream = stream;
         if ip.is_loopback() {
-            // 回环连接历来走本地管理命令通道（check_cmd）。过渡期老端口转发器
-            // （crate::legacy_ports）也从 127.0.0.1 拨进 31115：一律按命令处理会把
-            // 转发来的 NAT 测试连接读走并关闭。先用 peek 看首段字节是否像命令。
+            // 回环连接历来走本地管理命令通道（check_cmd）。但同机客户端也会从
+            // 127.0.0.1 拨进 31115：一律按命令处理会把 NAT 测试连接读走并关闭。
+            // 先用 peek 看首段字节是否像命令。
             let mut peek_buf = [0u8; 16];
             let peeked = timeout(1000, stream.peek(&mut peek_buf)).await;
             let is_admin_cmd = matches!(

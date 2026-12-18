@@ -4,7 +4,6 @@ mod relay_server;
 use flexi_logger::*;
 use hbb_common::{config::RELAY_PORT, ResultType};
 use relay_server::*;
-mod legacy_ports;
 mod node_agent;
 mod version;
 
@@ -43,16 +42,6 @@ fn main() -> ResultType<()> {
         if v > 0 {
             port = v + 1;
         }
-    }
-    let actual_port: i32 = matches
-        .value_of("port")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(port);
-    if actual_port >= 3 {
-        legacy_ports::spawn(&[
-            (21117, actual_port as u16),
-            (21119, (actual_port + 2) as u16),
-        ]);
     }
     start(
         matches.value_of("port").unwrap_or(&port.to_string()),

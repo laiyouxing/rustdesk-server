@@ -554,10 +554,9 @@ async fn handle_connection(
         }
     }
     // 本机回环连接历来被当成本地管理命令通道（check_cmd，把读到的 1KB 当 UTF-8
-    // 文本解析），不是中继。但过渡期老端口转发器（crate::legacy_ports）也是从
-    // 127.0.0.1 拨进来的：一律按命令处理会把转发来的真实中继连接读走并直接关闭，
-    // 未升级客户端的 21117 中继因此完全不可用。现在先用 peek 判断首段字节是否像
-    // 管理命令，像才走命令通道，否则继续按正常中继处理。
+    // 文本解析），不是中继。但同机客户端也会从 127.0.0.1 拨进来：一律按命令处理
+    // 会把真实中继连接读走并直接关闭。现在先用 peek 判断首段字节是否像管理命令，
+    // 像才走命令通道，否则继续按正常中继处理。
     if !ws && ip.is_loopback() {
         let mut peek_buf = [0u8; 16];
         let peeked = timeout(1000, stream.peek(&mut peek_buf)).await;
@@ -580,7 +579,7 @@ async fn handle_connection(
             });
             return;
         }
-        // 不像管理命令（例如 legacy_ports 转发来的真实中继连接）：继续按中继处理。
+        // 不像管理命令（例如同机客户端发起的中继连接）：继续按中继处理。
     }
     let ip = ip.to_string();
     if BLOCKLIST.read().await.get(&ip).is_some() {
