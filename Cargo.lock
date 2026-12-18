@@ -97,7 +97,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -108,7 +108,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -862,7 +862,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1194,7 +1194,7 @@ dependencies = [
 [[package]]
 name = "hbb_common"
 version = "0.1.0"
-source = "git+https://github.com/laiyouxing/hbb_common.git?rev=fd877d3b07f617b53393180072cbdd05d83c3bb7#fd877d3b07f617b53393180072cbdd05d83c3bb7"
+source = "git+https://github.com/laiyouxing/hbb_common.git?rev=09baddc9e59997eeccc8d6bb7e2cdff91d4e9b36#09baddc9e59997eeccc8d6bb7e2cdff91d4e9b36"
 dependencies = [
  "anyhow",
  "async-recursion",
@@ -2772,7 +2772,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2874,7 +2874,7 @@ dependencies = [
  "security-framework 3.7.0",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

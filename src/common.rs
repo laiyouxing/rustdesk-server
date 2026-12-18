@@ -234,14 +234,18 @@ async fn check_software_update_() -> hbb_common::ResultType<()> {
 }
 // ---- 传输层混淆（obfs）相关 ----
 
-/// 混淆是否启用：两端必须配置同一个密钥，且**只支持环境变量**
-/// `RUSTDESK_OBFS_KEY`（或 `OBFS_KEY`）。docker `-e` 与 `.env` 两种都通：
+/// 混淆是否启用：**默认启用**（未配置时使用 hbb_common 内置默认 key）。
+/// 需要私有口令或关闭时，用环境变量 `RUSTDESK_OBFS_KEY`（或 `OBFS_KEY`）；
+/// 设为 `off`/`none`/`0`/`false`/`no` 表示显式关闭。docker `-e` 与 `.env` 两种都通：
 /// hbbr 走 `common::load_env_file()`，hbbs 走 `init_args()` 内部读 `.env`，
 /// 两者都以原始键名 `set_var`，所以 `configured_key()` 能直接读到。
 ///
 /// **不要用 `-c 配置文件` 里的 `obfs-key`**：`arg_name()` 会把下划线换成连字符
 /// 得到 `OBFS-KEY`，而 `hbb_common::obfs::configured_key()` 查的是 `OBFS_KEY`，
 /// 静默读不到；且 hbbr 本来就不支持 `-c`。部署统一走环境变量。
+///
+/// 注意：两端必须同一条口令（同默认、或同显式值）；一端显式关闭时另一端也要关闭，
+/// 否则握手失败。
 pub fn obfs_enabled() -> bool {
     hbb_common::obfs::configured_key().is_some()
 }
