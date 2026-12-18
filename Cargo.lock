@@ -1194,7 +1194,7 @@ dependencies = [
 [[package]]
 name = "hbb_common"
 version = "0.1.0"
-source = "git+https://github.com/laiyouxing/hbb_common.git?rev=09baddc9e59997eeccc8d6bb7e2cdff91d4e9b36#09baddc9e59997eeccc8d6bb7e2cdff91d4e9b36"
+source = "git+https://github.com/laiyouxing/hbb_common.git?rev=ad391f8#ad391f8ab27b1a9c0c26ebbab96f117305d4461d"
 dependencies = [
  "anyhow",
  "async-recursion",

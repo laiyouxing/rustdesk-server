@@ -19,7 +19,7 @@ path = "src/utils.rs"
 [dependencies]
 # 固定到客户端 1.8.17 子模块所用提交（laiyouxing/rustdesk_private 161b4f4f9），
 # 混淆层是线格式协议，两端必须同源；不要跟随 main 漂移。
-hbb_common = { git = "https://github.com/laiyouxing/hbb_common.git", rev = "09baddc9e59997eeccc8d6bb7e2cdff91d4e9b36" }
+hbb_common = { git = "https://github.com/laiyouxing/hbb_common.git", rev = "ad391f8" }
 serde_derive = "1.0"
 serde = "1.0"
 serde_json = "1.0"
@@ -63,7 +63,7 @@ reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocki
 reqwest = { git = "https://github.com/rustdesk-org/reqwest", features = ["blocking", "socks", "json", "rustls-tls", "rustls-tls-native-roots", "gzip"], default-features=false }
 
 [build-dependencies]
-hbb_common = { git = "https://github.com/laiyouxing/hbb_common.git", rev = "09baddc9e59997eeccc8d6bb7e2cdff91d4e9b36" } # 与 [dependencies] 同步
+hbb_common = { git = "https://github.com/laiyouxing/hbb_common.git", rev = "ad391f8" } # 与 [dependencies] 同步
 
 [workspace]
 exclude = ["ui"]
