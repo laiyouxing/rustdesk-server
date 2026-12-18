@@ -67,6 +67,14 @@ static RELAY_UPDATE_TX: once_cell::sync::OnceCell<mpsc::UnboundedSender<Data>> =
     once_cell::sync::OnceCell::new();
 
 /// 记录热更新通道（由 RendezvousServer::start() 调用）。
+/// 该中继地址是否落在老端口区间（21115-21119）。
+///
+/// 地址格式可能是 `host:port` 或 `host:port:capacity`，端口恒为第 2 段。
+fn relay_on_legacy_port(s: &str) -> bool {
+    let port = s.split(':').nth(1).and_then(|p| p.parse::<u16>().ok());
+    matches!(port, Some(21115..=21119))
+}
+
 pub fn set_relay_update_tx(tx: mpsc::UnboundedSender<Data>) {
     let _ = RELAY_UPDATE_TX.set(tx);
 }
@@ -1241,7 +1249,24 @@ impl RendezvousServer {
     }
 
     fn parse_relay_servers(&mut self, relay_servers: &str) {
-        let rs = get_servers(relay_servers, "relay-servers");
+        let mut rs = get_servers(relay_servers, "relay-servers");
+        // 全新端口版本：不再把老端口（21115-21119）的中继下发给客户端。
+        // 老中继节点升级前仍会通过集群 agent 注册，这里统一过滤，免得客户端
+        // 被引导到已不再兼容的端口上。
+        let legacy: Vec<String> = rs
+            .iter()
+            .filter(|s| relay_on_legacy_port(s))
+            .cloned()
+            .collect();
+        if !legacy.is_empty() {
+            rs.retain(|s| !relay_on_legacy_port(s));
+            if rs.is_empty() {
+                // 全部中继都在老端口：保留原列表，至少不至于让客户端无中继可用。
+                log::warn!("所有中继都在老端口 {:?}，保留它们避免无中继可用", legacy);
+            } else {
+                log::warn!("已忽略老端口中继 {:?}，请升级到 31115-31119", legacy);
+            }
+        }
         self.relay_servers0 = Arc::new(rs.clone());
         self.relay_servers = self.relay_servers0.clone();
         // Parse extended format "host:port:capacity"
