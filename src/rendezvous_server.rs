@@ -204,6 +204,11 @@ pub struct RendezvousServer {
     rendezvous_servers: Arc<Vec<String>>,
     inner: Arc<Inner>,
     ws_map: Arc<Mutex<HashMap<SocketAddr, Sink>>>,
+    /// peer 的 UDP 注册地址 → (注册时用的服务端 socket 身份, 最后登记时间)。
+    /// 0 = 主端口 socket，1 = 老端口 socket。跨端口协调消息（PunchHole /
+    /// RequestRelay 转发）必须用对端注册时的那个 socket 发回去，否则对称 NAT
+    /// 会把它当成另一个目的地而丢弃。
+    peer_sock: Arc<Mutex<HashMap<SocketAddr, (u8, Instant)>>>,
 }
 
 enum LoopFailure {
@@ -305,6 +310,7 @@ impl RendezvousServer {
                 secure_tcp_sk_b,
             }),
             ws_map: Arc::new(Mutex::new(HashMap::new())),
+            peer_sock: Arc::new(Mutex::new(HashMap::new())),
         };
         log::info!("masks ({}): {:?}", rs.inner.mask.len(), rs.inner.mask);
         log::info!("local-ip: {:?}", rs.inner.local_ip);
@@ -550,6 +556,13 @@ impl RendezvousServer {
                 Ev::Timer => {
                     // 刷新在线 peer 数（供 node_agent 心跳上报）。成本 = 一把 map 读锁 + 若干 try_read。
                     ONLINE_PEERS.store(self.pm.online_count(REG_TIMEOUT).await, Ordering::Relaxed);
+                    {
+                        let now = Instant::now();
+                        self.peer_sock
+                            .lock()
+                            .await
+                            .retain(|_, (_, t)| now.duration_since(*t).as_secs() < 900);
+                    }
                     if self.relay_servers0.len() > 1 {
                         let rs = self.relay_servers0.clone();
                         let tx = self.tx.clone();
@@ -560,7 +573,29 @@ impl RendezvousServer {
                 }
                 Ev::Data(data) => {
                     match data {
-                        Data::Msg(msg, addr) => { allow_err!(socket.send(msg.as_ref(), addr).await); }
+                        Data::Msg(msg, addr) => {
+                            // 按对端注册时用的 socket 回发：客户端若从老端口注册，
+                            // 它的 NAT 映射只对着老端口，从主端口发出去会被丢掉。
+                            let sock_id = self
+                                .peer_sock
+                                .lock()
+                                .await
+                                .get(&try_into_v4(addr))
+                                .map(|v| v.0)
+                                .unwrap_or(0);
+                            log::debug!(
+                                "Data::Msg -> {} via {} socket",
+                                addr,
+                                if sock_id == 1 { "legacy" } else { "primary" }
+                            );
+                            if sock_id == 1 && legacy_socket.is_some() {
+                                if let Some(s) = legacy_socket.as_mut() {
+                                    allow_err!(s.send(msg.as_ref(), addr).await);
+                                }
+                            } else {
+                                allow_err!(socket.send(msg.as_ref(), addr).await);
+                            }
+                        }
                         Data::RelayServers0(rs) => { self.parse_relay_servers(&rs); }
                         Data::RelayServers(rs) => { self.relay_servers = Arc::new(rs); }
                         Data::RelayRemove(addrs) => { self.remove_relay_servers(&addrs); }
@@ -568,14 +603,14 @@ impl RendezvousServer {
                     }
                 }
                 Ev::Udp(bytes, addr) => {
-                    if let Err(err) = self.handle_udp(&bytes, addr, socket, key).await {
+                    if let Err(err) = self.handle_udp(&bytes, addr, socket, 0, key).await {
                         log::error!("udp failure: {}", err);
                         return LoopFailure::UdpSocket;
                     }
                 }
                 Ev::LegacyUdp(bytes, addr) => {
                     if let Some(s) = legacy_socket.as_mut() {
-                        if let Err(err) = self.handle_udp(&bytes, addr, s, key).await {
+                        if let Err(err) = self.handle_udp(&bytes, addr, s, 1, key).await {
                             log::error!("legacy udp failure: {}", err);
                             return LoopFailure::Legacy;
                         }
@@ -615,6 +650,7 @@ impl RendezvousServer {
         bytes: &BytesMut,
         addr: SocketAddr,
         socket: &mut FramedSocket,
+        sock_id: u8,
         key: &str,
     ) -> ResultType<()> {
         if let Ok(msg_in) = RendezvousMessage::parse_from_bytes(bytes) {
@@ -624,6 +660,10 @@ impl RendezvousServer {
                     if !rp.id.is_empty() {
                         log::trace!("New peer registered: {:?} {:?}", &rp.id, &addr);
                         let request_pk = self.update_addr(rp.id, addr).await;
+                        self.peer_sock
+                            .lock()
+                            .await
+                            .insert(try_into_v4(addr), (sock_id, Instant::now()));
                         let mut msg_out = RendezvousMessage::new();
                         msg_out.set_register_peer_response(RegisterPeerResponse {
                             request_pk,

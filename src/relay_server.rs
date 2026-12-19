@@ -504,14 +504,12 @@ async fn io_loop(listener: TcpListener, listener2: TcpListener, key: &str) {
     check_params();
     // 总带宽限速器只创建一次并登记到 LIMITER；io_loop 因监听异常重启时复用同一实例，
     // 这样 api-server 热更新的 set_speed_limit 不会因为重建 Limiter 而丢失。
-    let limiter = match LIMITER.get() {
-        Some(l) => l.clone(),
-        None => {
-            let l = <Limiter>::new(speed_limit(TOTAL_BANDWIDTH.load(Ordering::Relaxed)));
-            let _ = LIMITER.set(l.clone());
-            l
-        }
-    };
+    // get_or_init 而不是 get()+set()：主/老端口两组 io_loop 会并发启动，
+    // 非原子写法会让两边各建一个 Limiter，热更新只作用于存进去的那个，
+    // 名义上的“总带宽”也会实际翻倍。
+    let limiter = LIMITER
+        .get_or_init(|| <Limiter>::new(speed_limit(TOTAL_BANDWIDTH.load(Ordering::Relaxed))))
+        .clone();
     loop {
         tokio::select! {
             res = listener.accept() => {
