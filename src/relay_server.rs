@@ -145,7 +145,7 @@ const BLACKLIST_FILE: &str = "blacklist.txt";
 const BLOCKLIST_FILE: &str = "blocklist.txt";
 
 #[tokio::main(flavor = "multi_thread")]
-pub async fn start(port: &str, key: &str) -> ResultType<()> {
+pub async fn start(port: &str, key: &str, legacy_port: Option<u16>) -> ResultType<()> {
     let key = get_server_sk(key);
     if let Ok(mut file) = std::fs::File::open(BLACKLIST_FILE) {
         let mut contents = String::new();
@@ -181,6 +181,31 @@ pub async fn start(port: &str, key: &str) -> ResultType<()> {
     log::info!("Listening on tcp :{}", port);
     let port2 = port + 2;
     log::info!("Listening on websocket :{}", port2);
+    // 反向兼容端口：个别网络的防火墙只放行 21115-21119，需要再起一组监听。
+    // io_loop 只依赖全局状态（BLOCKLIST / LIMITER / 限速回调），因此可以直接
+    // 并发跑第二组，与主端口共享同一份黑名单和限速，不存在两套进程的问题。
+    if let Some(lp) = legacy_port.filter(|lp| *lp >= 3 && *lp != port) {
+        let key = key.to_owned();
+        tokio::spawn(async move {
+            let lp2 = lp + 2;
+            loop {
+                match (listen_any(lp).await, listen_any(lp2).await) {
+                    (Ok(l1), Ok(l2)) => {
+                        log::info!(
+                            "Listening legacy ports on tcp :{}, websocket :{}",
+                            lp,
+                            lp2
+                        );
+                        io_loop(l1, l2, &key).await;
+                    }
+                    (Err(err), _) | (_, Err(err)) => {
+                        log::error!("legacy listener on :{}/:{} failed: {}", lp, lp2, err);
+                        sleep(2.).await;
+                    }
+                }
+            }
+        });
+    }
     let main_task = async move {
         loop {
             log::info!("Start");

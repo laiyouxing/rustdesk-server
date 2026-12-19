@@ -99,6 +99,20 @@ pub fn init_args(args: &str, name: &str, about: &str) {
     }
 }
 
+/// 反向兼容端口（21115-21119 基址）：未配置、非法或与主端口相同时返回 None。
+///
+/// 显式开启后 hbbs/hbbr 会在老端口区间再监听一套，供只放行老端口的防火墙使用；
+/// 两套端口共用同一份 PeerMap / 中继表，跨端口注册的两端仍能互相打洞。
+#[allow(dead_code)]
+pub fn legacy_port(listen_port: i32) -> Option<i32> {
+    let p = get_arg("legacy-port").trim().parse::<i32>().unwrap_or(0);
+    if p >= 3 && p != listen_port {
+        Some(p)
+    } else {
+        None
+    }
+}
+
 #[allow(dead_code)]
 #[inline]
 pub fn get_arg(name: &str) -> String {

@@ -22,6 +22,7 @@ fn main() -> ResultType<()> {
         -r, --relay-servers=[HOST] 'Sets the default relay servers, separated by comma'
         -M, --rmem=[NUMBER(default={RMEM})] 'Sets UDP recv buffer size, set system rmem_max first, e.g., sudo sysctl -w net.core.rmem_max=52428800. vi /etc/sysctl.conf, net.core.rmem_max=52428800, sudo sysctl –p'
         , --mask=[MASK] 'Determine if the connection comes from LAN, comma-separated for multiple subnets, e.g. 192.168.0.0/16,10.0.0.0/8'
+        -l, --legacy-port=[NUMBER] 'Also listen on the legacy ports, base port (NAT=base-1, websocket=base+2), e.g. 21116'
         -k, --key=[KEY] 'Only allow the client with the same key'
         , --must-login=[Y|N] 'Only allow the client with login'",
     );
@@ -42,7 +43,14 @@ fn main() -> ResultType<()> {
     let rmem = get_arg("rmem").parse::<usize>().unwrap_or(RMEM);
     let serial: i32 = get_arg("serial").parse().unwrap_or(0);
     crate::common::check_software_update();
-    RendezvousServer::start(port, serial, &get_arg_or("key", "-".to_owned()), rmem)?;
+    let legacy = legacy_port(port);
+    RendezvousServer::start(
+        port,
+        serial,
+        &get_arg_or("key", "-".to_owned()),
+        rmem,
+        legacy,
+    )?;
     Ok(())
 }
 

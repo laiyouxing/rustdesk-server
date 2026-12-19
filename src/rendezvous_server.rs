@@ -181,6 +181,8 @@ pub fn online_peers() -> usize {
 #[derive(Clone)]
 struct Inner {
     serial: i32,
+    /// 老端口基址（None = 只监听新端口）。中继过滤规则依赖它。
+    legacy_port: Option<i32>,
     version: String,
     software_url: String,
     mask: Vec<Ipv4Network>,
@@ -209,11 +211,27 @@ enum LoopFailure {
     Listener3,
     Listener2,
     Listener,
+    /// 老端口那一套监听/socket 出错，需要整组重建。
+    Legacy,
+}
+
+/// 永不就绪的 future：`select!` 里用于让「未启用的可选分支」保持类型一致。
+///
+/// 老端口可以不开（默认），此时分支要 `pending()` 而不是 `continue`，否则
+/// 会变成忙等；返回值类型由另一个分支推断，所以写成泛型避免手写类型名。
+async fn never_ready<T>() -> T {
+    std::future::pending().await
 }
 
 impl RendezvousServer {
     #[tokio::main(flavor = "multi_thread")]
-    pub async fn start(port: i32, serial: i32, key: &str, rmem: usize) -> ResultType<()> {
+    pub async fn start(
+        port: i32,
+        serial: i32,
+        key: &str,
+        rmem: usize,
+        legacy_port: Option<i32>,
+    ) -> ResultType<()> {
         let (key, sk) = Self::get_server_sk(key);
         let nat_port = port - 1;
         let ws_port = port + 2;
@@ -224,6 +242,24 @@ impl RendezvousServer {
         log::info!("Listening on tcp :{}, extra port for NAT test", nat_port);
         log::info!("Listening on websocket :{}", ws_port);
         let mut socket = create_udp_listener(port, rmem).await?;
+        // 反向兼容端口：个别网络的防火墙只放行 21115-21119，需要再监听一套老端口。
+        // 两套端口共用同一个 self.pm / relay_servers，跨端口注册的两端仍能互相打洞。
+        let mut legacy_socket = None;
+        let mut legacy_listener = None;
+        let mut legacy_listener2 = None;
+        let mut legacy_listener3 = None;
+        if let Some(lp) = legacy_port {
+            log::info!("Listening legacy ports on tcp/udp :{}", lp);
+            log::info!(
+                "Listening legacy tcp :{}, extra port for NAT test",
+                lp - 1
+            );
+            log::info!("Listening legacy websocket :{}", lp + 2);
+            legacy_socket = Some(create_udp_listener(lp, rmem).await?);
+            legacy_listener = Some(create_tcp_listener(lp).await?);
+            legacy_listener2 = Some(create_tcp_listener(lp - 1).await?);
+            legacy_listener3 = Some(create_tcp_listener(lp + 2).await?);
+        }
         let (tx, mut rx) = mpsc::unbounded_channel::<Data>();
         // 把发送端交给集群 agent，用于热更新中继列表
         set_relay_update_tx(tx.clone());
@@ -259,6 +295,7 @@ impl RendezvousServer {
             rendezvous_servers: Arc::new(rendezvous_servers),
             inner: Arc::new(Inner {
                 serial,
+                legacy_port,
                 version,
                 software_url,
                 sk,
@@ -345,6 +382,10 @@ impl RendezvousServer {
                         &mut listener2,
                         &mut listener3,
                         &mut socket,
+                        &mut legacy_socket,
+                        &mut legacy_listener,
+                        &mut legacy_listener2,
+                        &mut legacy_listener3,
                         &key,
                     )
                     .await
@@ -365,6 +406,19 @@ impl RendezvousServer {
                         drop(listener3);
                         listener3 = create_tcp_listener(ws_port).await?;
                     }
+                    LoopFailure::Legacy => {
+                        if let Some(lp) = legacy_port {
+                            log::warn!("legacy listeners failed, recreating on :{}", lp);
+                            drop(legacy_socket);
+                            drop(legacy_listener);
+                            drop(legacy_listener2);
+                            drop(legacy_listener3);
+                            legacy_socket = Some(create_udp_listener(lp, rmem).await?);
+                            legacy_listener = Some(create_tcp_listener(lp).await?);
+                            legacy_listener2 = Some(create_tcp_listener(lp - 1).await?);
+                            legacy_listener3 = Some(create_tcp_listener(lp + 2).await?);
+                        }
+                    }
                 }
             }
         };
@@ -375,6 +429,7 @@ impl RendezvousServer {
         )
     }
 
+
     async fn io_loop(
         &mut self,
         rx: &mut Receiver,
@@ -382,12 +437,117 @@ impl RendezvousServer {
         listener2: &mut TcpListener,
         listener3: &mut TcpListener,
         socket: &mut FramedSocket,
+        legacy_socket: &mut Option<FramedSocket>,
+        legacy_listener: &mut Option<TcpListener>,
+        legacy_listener2: &mut Option<TcpListener>,
+        legacy_listener3: &mut Option<TcpListener>,
         key: &str,
     ) -> LoopFailure {
+        /// 事件：select 只负责「选出发生了什么」，处理放在 select 之后。
+        ///
+        /// 不能在 `select!` 的分支体里直接调用 handler：分支体执行时，其余 future
+        /// 仍然存活并持有各自 listener/socket 的 `&mut`，和 handler 需要的借用冲突
+        /// （同一个 socket 既在 future 里 `.next()`，又要在 handler 里 `send()`）。
+        /// 改成「分支只产出事件、语句结束后统一分发」，借用随 select 语句析构释放。
+        enum Ev {
+            Timer,
+            Data(Data),
+            Udp(BytesMut, SocketAddr),
+            LegacyUdp(BytesMut, SocketAddr),
+            Tcp(TcpStream, SocketAddr),
+            Tcp2(TcpStream, SocketAddr),
+            Tcp3(TcpStream, SocketAddr),
+            LegacyTcp(TcpStream, SocketAddr),
+            LegacyTcp2(TcpStream, SocketAddr),
+            LegacyTcp3(TcpStream, SocketAddr),
+        }
         let mut timer_check_relay = interval(Duration::from_millis(CHECK_RELAY_TIMEOUT));
         loop {
-            tokio::select! {
-                _ = timer_check_relay.tick() => {
+            let ev = tokio::select! {
+                _ = timer_check_relay.tick() => Ev::Timer,
+                Some(data) = rx.recv() => Ev::Data(data),
+                res = socket.next() => match res {
+                    Some(Ok((bytes, addr))) => Ev::Udp(bytes, addr.into()),
+                    Some(Err(err)) => {
+                        log::error!("udp failure: {}", err);
+                        return LoopFailure::UdpSocket;
+                    }
+                    None => continue,
+                },
+                // 老端口未开启时 `pending()` 让这个分支永远不触发。
+                res = async {
+                    match legacy_socket.as_mut() {
+                        Some(s) => s.next().await,
+                        None => never_ready().await,
+                    }
+                } => match res {
+                    Some(Ok((bytes, addr))) => Ev::LegacyUdp(bytes, addr.into()),
+                    Some(Err(err)) => {
+                        log::error!("legacy udp failure: {}", err);
+                        return LoopFailure::Legacy;
+                    }
+                    None => continue,
+                },
+                res = listener2.accept() => match res {
+                    Ok((stream, addr)) => Ev::Tcp2(stream, addr),
+                    Err(err) => {
+                        log::error!("listener2.accept failed: {}", err);
+                        return LoopFailure::Listener2;
+                    }
+                },
+                res = listener3.accept() => match res {
+                    Ok((stream, addr)) => Ev::Tcp3(stream, addr),
+                    Err(err) => {
+                        log::error!("listener3.accept failed: {}", err);
+                        return LoopFailure::Listener3;
+                    }
+                },
+                res = listener.accept() => match res {
+                    Ok((stream, addr)) => Ev::Tcp(stream, addr),
+                    Err(err) => {
+                        log::error!("listener.accept failed: {}", err);
+                        return LoopFailure::Listener;
+                    }
+                },
+                res = async {
+                    match legacy_listener.as_mut() {
+                        Some(l) => l.accept().await,
+                        None => never_ready().await,
+                    }
+                } => match res {
+                    Ok((stream, addr)) => Ev::LegacyTcp(stream, addr),
+                    Err(err) => {
+                        log::error!("legacy listener.accept failed: {}", err);
+                        return LoopFailure::Legacy;
+                    }
+                },
+                res = async {
+                    match legacy_listener2.as_mut() {
+                        Some(l) => l.accept().await,
+                        None => never_ready().await,
+                    }
+                } => match res {
+                    Ok((stream, addr)) => Ev::LegacyTcp2(stream, addr),
+                    Err(err) => {
+                        log::error!("legacy listener2.accept failed: {}", err);
+                        return LoopFailure::Legacy;
+                    }
+                },
+                res = async {
+                    match legacy_listener3.as_mut() {
+                        Some(l) => l.accept().await,
+                        None => never_ready().await,
+                    }
+                } => match res {
+                    Ok((stream, addr)) => Ev::LegacyTcp3(stream, addr),
+                    Err(err) => {
+                        log::error!("legacy listener3.accept failed: {}", err);
+                        return LoopFailure::Legacy;
+                    }
+                },
+            };
+            match ev {
+                Ev::Timer => {
                     // 刷新在线 peer 数（供 node_agent 心跳上报）。成本 = 一把 map 读锁 + 若干 try_read。
                     ONLINE_PEERS.store(self.pm.online_count(REG_TIMEOUT).await, Ordering::Relaxed);
                     if self.relay_servers0.len() > 1 {
@@ -398,7 +558,7 @@ impl RendezvousServer {
                         });
                     }
                 }
-                Some(data) = rx.recv() => {
+                Ev::Data(data) => {
                     match data {
                         Data::Msg(msg, addr) => { allow_err!(socket.send(msg.as_ref(), addr).await); }
                         Data::RelayServers0(rs) => { self.parse_relay_servers(&rs); }
@@ -407,58 +567,43 @@ impl RendezvousServer {
                         Data::RelayLoads(loads) => { *self.relay_loads.lock().await = loads; }
                     }
                 }
-                res = socket.next() => {
-                    match res {
-                        Some(Ok((bytes, addr))) => {
-                            if let Err(err) = self.handle_udp(&bytes, addr.into(), socket, key).await {
-                                log::error!("udp failure: {}", err);
-                                return LoopFailure::UdpSocket;
-                            }
-                        }
-                        Some(Err(err)) => {
-                            log::error!("udp failure: {}", err);
-                            return LoopFailure::UdpSocket;
-                        }
-                        None => {
-                            // unreachable!() ?
+                Ev::Udp(bytes, addr) => {
+                    if let Err(err) = self.handle_udp(&bytes, addr, socket, key).await {
+                        log::error!("udp failure: {}", err);
+                        return LoopFailure::UdpSocket;
+                    }
+                }
+                Ev::LegacyUdp(bytes, addr) => {
+                    if let Some(s) = legacy_socket.as_mut() {
+                        if let Err(err) = self.handle_udp(&bytes, addr, s, key).await {
+                            log::error!("legacy udp failure: {}", err);
+                            return LoopFailure::Legacy;
                         }
                     }
                 }
-                res = listener2.accept() => {
-                    match res {
-                        Ok((stream, addr))  => {
-                            stream.set_nodelay(true).ok();
-                            self.handle_listener2(stream, addr).await;
-                        }
-                        Err(err) => {
-                           log::error!("listener2.accept failed: {}", err);
-                           return LoopFailure::Listener2;
-                        }
-                    }
+                Ev::Tcp2(stream, addr) => {
+                    stream.set_nodelay(true).ok();
+                    self.handle_listener2(stream, addr).await;
                 }
-                res = listener3.accept() => {
-                    match res {
-                        Ok((stream, addr))  => {
-                            stream.set_nodelay(true).ok();
-                            self.handle_listener(stream, addr, key, true).await;
-                        }
-                        Err(err) => {
-                           log::error!("listener3.accept failed: {}", err);
-                           return LoopFailure::Listener3;
-                        }
-                    }
+                Ev::Tcp3(stream, addr) => {
+                    stream.set_nodelay(true).ok();
+                    self.handle_listener(stream, addr, key, true).await;
                 }
-                res = listener.accept() => {
-                    match res {
-                        Ok((stream, addr)) => {
-                            stream.set_nodelay(true).ok();
-                            self.handle_listener(stream, addr, key, false).await;
-                        }
-                       Err(err) => {
-                           log::error!("listener.accept failed: {}", err);
-                           return LoopFailure::Listener;
-                       }
-                    }
+                Ev::Tcp(stream, addr) => {
+                    stream.set_nodelay(true).ok();
+                    self.handle_listener(stream, addr, key, false).await;
+                }
+                Ev::LegacyTcp(stream, addr) => {
+                    stream.set_nodelay(true).ok();
+                    self.handle_listener(stream, addr, key, false).await;
+                }
+                Ev::LegacyTcp2(stream, addr) => {
+                    stream.set_nodelay(true).ok();
+                    self.handle_listener2(stream, addr).await;
+                }
+                Ev::LegacyTcp3(stream, addr) => {
+                    stream.set_nodelay(true).ok();
+                    self.handle_listener(stream, addr, key, true).await;
                 }
             }
         }
@@ -1250,14 +1395,19 @@ impl RendezvousServer {
 
     fn parse_relay_servers(&mut self, relay_servers: &str) {
         let mut rs = get_servers(relay_servers, "relay-servers");
-        // 全新端口版本：不再把老端口（21115-21119）的中继下发给客户端。
-        // 老中继节点升级前仍会通过集群 agent 注册，这里统一过滤，免得客户端
-        // 被引导到已不再兼容的端口上。
-        let legacy: Vec<String> = rs
+        // 单栈模式下不把老端口（21115-21119）的中继下发给客户端，免得客户端被
+        // 引导到没人监听的端口上；双栈模式（--legacy-port 已开）下老端口中继是
+        // 可用的，必须原样下发，否则「防火墙只放行老端口」的网络连中继都没有。
+        let legacy_enabled = self.inner.legacy_port.is_some();
+        let legacy: Vec<String> = if legacy_enabled {
+            Vec::new()
+        } else {
+            rs
             .iter()
-            .filter(|s| relay_on_legacy_port(s))
-            .cloned()
-            .collect();
+                .filter(|s| relay_on_legacy_port(s))
+                .cloned()
+                .collect()
+        };
         if !legacy.is_empty() {
             rs.retain(|s| !relay_on_legacy_port(s));
             if rs.is_empty() {

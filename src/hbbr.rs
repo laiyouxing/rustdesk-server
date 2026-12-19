@@ -19,6 +19,7 @@ fn main() -> ResultType<()> {
     common::load_env_file();
     let args = format!(
         "-p, --port=[NUMBER(default={RELAY_PORT})] 'Sets the listening port'
+        -l, --legacy-port=[NUMBER] 'Also listen on the legacy ports, base port (websocket=base+2), e.g. 21117'
         -k, --key=[KEY] 'Only allow the client with the same key'
         ",
     );
@@ -43,12 +44,19 @@ fn main() -> ResultType<()> {
             port = v + 1;
         }
     }
-    start(
-        matches.value_of("port").unwrap_or(&port.to_string()),
-        matches
-            .value_of("key")
-            .unwrap_or(&std::env::var("KEY").unwrap_or_default()),
-    )?;
+    let port_str = matches
+        .value_of("port")
+        .map(str::to_owned)
+        .unwrap_or_else(|| port.to_string());
+    let key = matches
+        .value_of("key")
+        .map(str::to_owned)
+        .unwrap_or_else(|| std::env::var("KEY").unwrap_or_default());
+    let legacy_port = matches
+        .value_of("legacy-port")
+        .and_then(|v| v.parse::<u16>().ok())
+        .filter(|v| *v >= 3);
+    start(&port_str, &key, legacy_port)?;
     Ok(())
 }
 
