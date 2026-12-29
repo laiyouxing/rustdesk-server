@@ -2,10 +2,11 @@ use clap::App;
 mod common;
 mod relay_server;
 use flexi_logger::*;
-use hbb_common::{config::RELAY_PORT, ResultType};
+use hbb_common::ResultType;
 use relay_server::*;
 mod node_agent;
 mod version;
+use common::DEFAULT_RELAY_PORT;
 
 fn main() -> ResultType<()> {
     let _logger = Logger::try_with_env_or_str("info")?
@@ -18,7 +19,7 @@ fn main() -> ResultType<()> {
     // 集群 agent 静默不启动。
     common::load_env_file();
     let args = format!(
-        "-p, --port=[NUMBER(default={RELAY_PORT})] 'Sets the listening port'
+        "-p, --port=[NUMBER(default={DEFAULT_RELAY_PORT})] 'Sets the listening port'
         -l, --legacy-port=[NUMBER] 'Also listen on the legacy ports, base port (websocket=base+2), e.g. 21117'
         -k, --key=[KEY] 'Only allow the client with the same key'
         ",
@@ -37,7 +38,7 @@ fn main() -> ResultType<()> {
     // 带宽用「中继自身转发字节数」：Windows 没有 /proc，且这比主机网卡总量更准
     node_agent::set_bw_getter(relay_server::relay_bytes);
     node_agent::start("hbbr");
-    let mut port = RELAY_PORT;
+    let mut port = DEFAULT_RELAY_PORT;
     if let Ok(v) = std::env::var("PORT") {
         let v: i32 = v.parse().unwrap_or_default();
         if v > 0 {

@@ -69,7 +69,7 @@ jobs:
           FROM scratch
           COPY hbbs /usr/local/bin/hbbs
           ENV TZ=Asia/Shanghai
-          EXPOSE 31115 31116 31118
+          EXPOSE 11115 11116 11118
           ENTRYPOINT ["/usr/local/bin/hbbs"]
           EOF
 
@@ -77,7 +77,7 @@ jobs:
           FROM scratch
           COPY hbbr /usr/local/bin/hbbr
           ENV TZ=Asia/Shanghai
-          EXPOSE 31117 31119
+          EXPOSE 11117 11119
           ENTRYPOINT ["/usr/local/bin/hbbr"]
           EOF
 
@@ -140,15 +140,15 @@ jobs:
             RD_API_SERVER=https://<api-server> \
             RD_NODE_KEY=<KEY> \
             RD_NODE_SECRET=<节点密钥> \
-            RD_NODE_ADDR=<公网IP>:31116 \
+            RD_NODE_ADDR=<公网IP>:11116 \
             RD_NODE_REGION=GX \
-            ./hbbs -r "relay1:31117,relay2:31117" --must-login Y
+            ./hbbs -r "relay1:11117,relay2:11117" --must-login Y
 
             # hbbr（-k 必须与 hbbs 相同）
             RD_API_SERVER=https://<api-server> \
             RD_NODE_KEY=<KEY> \
             RD_NODE_SECRET=<节点密钥> \
-            RD_NODE_ADDR=<公网IP>:31117 \
+            RD_NODE_ADDR=<公网IP>:11117 \
             RD_NODE_REGION=GX \
             ./hbbr -k <KEY>
             ```
@@ -181,7 +181,7 @@ jobs:
              "RD_API_SERVER=https://<api-server>" ^
              "RD_NODE_KEY=<KEY>" ^
              "RD_NODE_SECRET=<节点密钥>" ^
-             "RD_NODE_ADDR=<这台机器的公网IP>:31117" ^
+             "RD_NODE_ADDR=<这台机器的公网IP>:11117" ^
              "RD_NODE_REGION=GD"
             ```
 
@@ -199,8 +199,8 @@ jobs:
             ### 5. 防火墙
 
             ```cmd
-            netsh advfirewall firewall add rule name="RustDesk Relay 31117" dir=in action=allow protocol=TCP localport=31117
-            netsh advfirewall firewall add rule name="RustDesk Relay 31119" dir=in action=allow protocol=TCP localport=31119
+            netsh advfirewall firewall add rule name="RustDesk Relay 11117" dir=in action=allow protocol=TCP localport=11117
+            netsh advfirewall firewall add rule name="RustDesk Relay 11119" dir=in action=allow protocol=TCP localport=11119
             ```
 
             ### 6. 验证
@@ -213,8 +213,8 @@ jobs:
             日志应出现：
 
             ```
-            [node-agent] 自动探测内网地址: 10.0.0.5:31117, 192.168.1.10:31117（共 2 个）
-            [node-agent] 节点已注册: hbbr@<公网IP>:31117
+            [node-agent] 自动探测内网地址: 10.0.0.5:11117, 192.168.1.10:11117（共 2 个）
+            [node-agent] 节点已注册: hbbr@<公网IP>:11117
             ```
 
             之后在 api-server 后台「集群节点」页能看到这台节点，CPU / 内存 / 带宽均有真实值

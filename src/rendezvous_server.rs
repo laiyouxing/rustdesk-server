@@ -1454,7 +1454,7 @@ impl RendezvousServer {
                 // 全部中继都在老端口：保留原列表，至少不至于让客户端无中继可用。
                 log::warn!("所有中继都在老端口 {:?}，保留它们避免无中继可用", legacy);
             } else {
-                log::warn!("已忽略老端口中继 {:?}，请升级到 31115-31119", legacy);
+                log::warn!("已忽略老端口中继 {:?}，请升级到 11115-11119", legacy);
             }
         }
         self.relay_servers0 = Arc::new(rs.clone());
@@ -1760,7 +1760,7 @@ impl RendezvousServer {
         let mut stream = stream;
         if ip.is_loopback() {
             // 回环连接历来走本地管理命令通道（check_cmd）。但同机客户端也会从
-            // 127.0.0.1 拨进 31115：一律按命令处理会把 NAT 测试连接读走并关闭。
+            // 127.0.0.1 拨进 11115：一律按命令处理会把 NAT 测试连接读走并关闭。
             // 先用 peek 看首段字节是否像命令。
             let mut peek_buf = [0u8; 16];
             let peeked = timeout(1000, stream.peek(&mut peek_buf)).await;
@@ -1996,7 +1996,7 @@ async fn check_relay_servers(rs0: Arc<RelayServers>, tx: Sender) {
     for (i, x) in rs0.iter().enumerate() {
         let mut host = x.to_owned();
         if !host.contains(':') {
-            host = format!("{}:{}", host, config::RELAY_PORT);
+            host = format!("{}:{}", host, DEFAULT_RELAY_PORT);
         }
         let alive = alive.clone();
         let loads = loads.clone();

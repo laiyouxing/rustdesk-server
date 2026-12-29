@@ -11,6 +11,11 @@ use std::{
     time::{Instant, SystemTime},
 };
 
+/// Default ports used by hbbs/hbbr (NAT=11115, rendezvous=11116,
+/// relay=11117, rendezvous WebSocket=11118, relay WebSocket=11119).
+pub const DEFAULT_RENDEZVOUS_PORT: i32 = 11116;
+pub const DEFAULT_RELAY_PORT: i32 = 11117;
+
 #[allow(dead_code)]
 pub(crate) fn get_expired_time() -> Instant {
     let now = Instant::now();

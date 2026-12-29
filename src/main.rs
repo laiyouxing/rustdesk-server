@@ -2,7 +2,7 @@
 // https://blog.csdn.net/bytxl/article/details/44344855
 
 use flexi_logger::*;
-use hbb_common::{bail, config::RENDEZVOUS_PORT, ResultType};
+use hbb_common::{bail, ResultType};
 use hbbs::{common::*, *};
 
 const RMEM: usize = 0;
@@ -15,7 +15,7 @@ fn main() -> ResultType<()> {
         .start()?;
     let args = format!(
         "-c --config=[FILE] +takes_value 'Sets a custom config file'
-        -p, --port=[NUMBER(default={RENDEZVOUS_PORT})] 'Sets the listening port'
+        -p, --port=[NUMBER(default={DEFAULT_RENDEZVOUS_PORT})] 'Sets the listening port'
         -s, --serial=[NUMBER(default=0)] 'Sets configure update serial number'
         -R, --rendezvous-servers=[HOSTS] 'Sets rendezvous servers, separated by comma'
         -u, --software-url=[URL] 'Sets download url of RustDesk software of newest version'
@@ -36,7 +36,7 @@ fn main() -> ResultType<()> {
     // 原实现的 ONLINE_PEERS 原子量从未被写入，peers 恒为 0。
     node_agent::set_peers_getter(rendezvous_server::online_peers);
     node_agent::start("hbbs");
-    let port = get_arg_or("port", RENDEZVOUS_PORT.to_string()).parse::<i32>()?;
+    let port = get_arg_or("port", DEFAULT_RENDEZVOUS_PORT.to_string()).parse::<i32>()?;
     if port < 3 {
         bail!("Invalid port");
     }

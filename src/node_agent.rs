@@ -350,8 +350,11 @@ pub fn start(kind: &'static str) {
         let region = env_or("RD_NODE_REGION", "");
         let name = env_or("RD_NODE_NAME", "");
         let pull_relays = env_flag("RD_RELAY_PULL", kind == "hbbs");
-        // hbbr 的 -p 参数实际监听 port+1（见 hbbr.rs），对外中继端口仍是 31117
-        let default_port: u16 = if kind == "hbbr" { 31117 } else { 31116 };
+        let default_port: u16 = if kind == "hbbr" {
+            crate::common::DEFAULT_RELAY_PORT as u16
+        } else {
+            crate::common::DEFAULT_RENDEZVOUS_PORT as u16
+        };
         log::info!(
             "[node-agent] 启动: kind={} addr={} api={} region={} pull_relays={} node_secret={}",
             kind,
@@ -405,7 +408,7 @@ fn parse_node_addr(raw: &str, default_port: u16) -> Option<(String, Ipv4Addr)> {
         }
         Err(_) => {
             log::warn!(
-                "[node-agent] {:?} 不是合法的 IPv4 host:port（示例 203.0.113.10:31117）",
+                "[node-agent] {:?} 不是合法的 IPv4 host:port（示例 203.0.113.10:11117）",
                 raw
             );
             None
@@ -566,7 +569,7 @@ fn parse_lan_addrs(raw: &str, default_port: u16) -> Vec<String> {
 ///   3. 探测失败退回**第一个内网候选**（显式配置的第一项，或自动探测的出口网卡地址）；
 ///   4. 都没有 → `None`：调用方**暂不注册**并打 warn。
 ///
-/// 历史缺陷：探测失败会兜底 `127.0.0.1:31117`，api-server 里因此出现一台
+/// 历史缺陷：探测失败会兜底 `127.0.0.1:11117`，api-server 里因此出现一台
 /// addr=127.0.0.1 的"幽灵中继"，客户端拿到后永远连不上。
 fn resolve_node_addr(explicit: &str, lan_addr: &str, default_port: u16) -> Option<String> {
     if !explicit.trim().is_empty() {
@@ -604,7 +607,7 @@ fn resolve_node_addr(explicit: &str, lan_addr: &str, default_port: u16) -> Optio
                 return Some(addr);
             }
             None => log::warn!(
-                "[node-agent] 内网地址 {:?} 不是合法的 IPv4 host:port（必须带端口，如 10.126.126.5:31117）",
+                "[node-agent] 内网地址 {:?} 不是合法的 IPv4 host:port（必须带端口，如 10.126.126.5:11117）",
                 lan_addr.trim()
             ),
         }

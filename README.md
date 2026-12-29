@@ -38,13 +38,13 @@ CI 产出 `hbbs.exe` / `hbbr.exe`，可用 NSSM 注册为服务（见下文）�
 
 | 服务 | 端口 | 用途 |
 |---|---|---|
-| hbbs | 31115 | NAT 类型测试 |
-| hbbs | 31116（TCP + UDP） | ID 注册与心跳 / UDP 打洞 |
-| hbbs | 31118 | WebSocket（客户端 ≥ 1.4.1） |
-| hbbr | 31117 | 中继（TCP） |
-| hbbr | 31119 | WebSocket 中继 |
+| hbbs | 11115 | NAT 类型测试 |
+| hbbs | 11116（TCP + UDP） | ID 注册与心跳 / UDP 打洞 |
+| hbbs | 11118 | WebSocket（客户端 ≥ 1.4.1） |
+| hbbr | 11117 | 中继（TCP） |
+| hbbr | 11119 | WebSocket 中继 |
 
-> 从本版本起 **只监听 31115-31119**，不再监听老的 21115-21119。老客户端（1.8.20 及更早）连不上，必须升级客户端。
+> 从本版本起 **只监听 11115-11119**，不再监听老的 21115-21119。老客户端（1.8.20 及更早）连不上，必须升级客户端。
 
 ## 环境变量
 
@@ -75,7 +75,7 @@ hbbr -k "<KEY>"
 接入集群时在 service 里加 `Environment="RD_API_SERVER=..."` 等变量，重启后日志应出现：
 
 ```
-[node-agent] 节点已注册: hbbr@<地址>:31117
+[node-agent] 节点已注册: hbbr@<地址>:11117
 ```
 
 ### Docker
@@ -94,12 +94,12 @@ nssm install RustDeskHbbr "C:\rustdesk-server\hbbr.exe" "-k <KEY>"
 nssm set RustDeskHbbr AppDirectory "C:\rustdesk-server"
 nssm set RustDeskHbbr AppEnvironmentExtra ^
  "RD_API_SERVER=https://<api-server>" "RD_NODE_KEY=<KEY>" ^
- "RD_NODE_SECRET=<节点密钥>" "RD_NODE_ADDR=<公网IP>:31117" ^
+ "RD_NODE_SECRET=<节点密钥>" "RD_NODE_ADDR=<公网IP>:11117" ^
  "RD_NODE_REGION=GD"
 nssm start RustDeskHbbr
 ```
 
-放行 `31117` / `31119`（TCP）。`AppDirectory` 必须可写 —— agent 会在那里缓存 `.node_secret`。
+放行 `11117` / `11119`（TCP）。`AppDirectory` 必须可写 —— agent 会在那里缓存 `.node_secret`。
 
 ## 构建产物
 

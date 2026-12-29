@@ -16,5 +16,5 @@
 FROM scratch
 COPY hbbs /usr/local/bin/hbbs
 ENV TZ=Asia/Shanghai
-EXPOSE 31115 31116 31118
+EXPOSE 11115 11116 11118
 ENTRYPOINT ["/usr/local/bin/hbbs"]
